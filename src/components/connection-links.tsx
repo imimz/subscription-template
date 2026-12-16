@@ -1,6 +1,6 @@
 import { useState, memo, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, Check, ScanQrCode, Files, Download } from 'lucide-react';
+import { Copy, Check, ScanQrCode, Files, Download, Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import { parseLinks, type ParsedLink } from '@/lib/linkParser';
@@ -12,6 +12,8 @@ import {
 import { QRModal } from '@/components/qr-modal';
 import { useDir } from '@/hooks/useDir';
 import { cn } from '@/lib/utils';
+import { usePings } from '@/hooks/usePings';
+import { isPrivateHost, pingTarget, type PingResult } from '@/lib/latency';
 
 interface ConnectionLinksProps {
   links: string[];
@@ -28,6 +30,8 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
 
   // Memoize parsed links to avoid re-parsing on every render
   const parsedLinks = useMemo(() => parseLinks(links), [links]);
+  const { results: pings, running: pinging, run: runPings } = usePings(parsedLinks);
+  const hasPingTargets = useMemo(() => parsedLinks.some(link => pingTarget(link) !== null), [parsedLinks]);
 
   // Memoize subscription URL to avoid recalculating on every render
   const subscriptionUrl = useMemo(() =>
@@ -96,11 +100,23 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
 
   return (
     <div className="space-y-3 animate-fadeIn">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h2 className="page-section-title flex items-center gap-2">
           <span className="text-xl">🔗</span>
           {t('config.title')}
         </h2>
+        <div className="flex items-center gap-2">
+        {hasPingTargets && (
+          <button
+            onClick={runPings}
+            disabled={pinging}
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/40 px-3 py-1.5 text-sm text-primary transition-all duration-200 hover:bg-primary/10 disabled:cursor-default disabled:opacity-60"
+            title={t('config.ping.hint')}
+          >
+            <Gauge className={cn('w-4 h-4', pinging && 'animate-pulse')} />
+            {t('config.ping.test')}
+          </button>
+        )}
         <button
           onClick={handleCopyAll}
           className={`group cursor-pointer flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg transition-all duration-200 hover:scale-105 active:scale-95 hover:shadow-lg ${copyAllSuccess
@@ -118,6 +134,7 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
             {copyAllSuccess ? t('apps.copyAllSuccess') : t('apps.copyAll')}
           </span>
         </button>
+        </div>
       </div>
 
       <div className="max-h-[400px] overflow-y-auto space-y-2">
@@ -172,6 +189,7 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
         <div className="space-y-2 xl:max-h-[400px] xl:overflow-y-auto xl:min-h-0">
           {parsedLinks.map((link, index) => {
             const copied = isCopied(`${link.raw}:config`);
+            const target = pingTarget(link);
 
             return (
               <div
@@ -193,6 +211,8 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
                   <div dir="ltr" className={cn("page-item-title flex-1 min-w-0 truncate", dir === 'rtl' ? 'text-right' : 'text-left')}>
                     {link.name}
                   </div>
+
+                  <PingBadge link={link} result={target ? pings[target] : undefined} />
 
                   {/* Action Buttons */}
                   <div className="flex gap-1 shrink-0">
@@ -248,3 +268,33 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
   );
 });
 
+const pingColor = (ms: number) =>
+  ms < 300
+    ? 'bg-green-500/10 text-green-600 dark:text-green-400'
+    : ms < 700
+      ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+      : 'bg-red-500/10 text-red-600 dark:text-red-400';
+
+const PingBadge = memo(({ link, result }: { link: ParsedLink; result: PingResult | 'pending' | undefined }) => {
+  const { t } = useTranslation();
+  // Info lines ("Status", "Usage", ...) point at a placeholder address: show nothing for them.
+  if (!link.server || isPrivateHost(link.server.replace(/^\[|\]$/g, ''))) return null;
+
+  const base = 'shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums';
+  if (result === undefined) {
+    return <span className={cn(base, 'text-muted-foreground/60')} title={t('config.ping.unsupported')}>—</span>;
+  }
+  if (result === 'pending') {
+    return <span className={cn(base, 'animate-pulse text-muted-foreground')}>…</span>;
+  }
+  if (result.state === 'timeout') {
+    return <span className={cn(base, 'bg-red-500/10 text-red-600 dark:text-red-400')} title={t('config.ping.timeoutHint')}>{t('config.ping.timeout')}</span>;
+  }
+  return (
+    <span dir="ltr" className={cn(base, pingColor(result.ms))} title={t('config.ping.hint')}>
+      {result.ms} ms
+    </span>
+  );
+});
+
+PingBadge.displayName = 'PingBadge';

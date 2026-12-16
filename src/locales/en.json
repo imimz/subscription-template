@@ -29,7 +29,14 @@
   },
   "config": {
     "title": "Configuration Links",
-    "subscriptionLink": "Subscription Link"
+    "subscriptionLink": "Subscription Link",
+    "ping": {
+      "test": "Test ping",
+      "hint": "Approximate ping from your device to the server (connection time)",
+      "timeout": "Timeout",
+      "timeoutHint": "Your device could not reach this server",
+      "unsupported": "This config can't be pinged from a browser; test it in your VPN app"
+    }
   },
   "usage": {
     "title": "Usage Statistics",
