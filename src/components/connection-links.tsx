@@ -13,7 +13,7 @@ import { QRModal } from '@/components/qr-modal';
 import { useDir } from '@/hooks/useDir';
 import { cn } from '@/lib/utils';
 import { usePings } from '@/hooks/usePings';
-import { isPrivateHost, pingTarget, type PingResult } from '@/lib/latency';
+import { isPrivateHost, pingTarget, type PingResult, type PingTarget } from '@/lib/latency';
 
 interface ConnectionLinksProps {
   links: string[];
@@ -212,7 +212,7 @@ export const ConnectionLinks = memo(({ links }: ConnectionLinksProps) => {
                     {link.name}
                   </div>
 
-                  <PingBadge link={link} result={target ? pings[target] : undefined} />
+                  <PingBadge link={link} target={target} result={target ? pings[target.address] : undefined} />
 
                   {/* Action Buttons */}
                   <div className="flex gap-1 shrink-0">
@@ -275,13 +275,18 @@ const pingColor = (ms: number) =>
       ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
       : 'bg-red-500/10 text-red-600 dark:text-red-400';
 
-const PingBadge = memo(({ link, result }: { link: ParsedLink; result: PingResult | 'pending' | undefined }) => {
+const PingBadge = memo(({ link, target, result }: {
+  link: ParsedLink;
+  target: PingTarget | null;
+  result: PingResult | 'pending' | undefined;
+}) => {
   const { t } = useTranslation();
   // Info lines ("Status", "Usage", ...) point at a placeholder address: show nothing for them.
   if (!link.server || isPrivateHost(link.server.replace(/^\[|\]$/g, ''))) return null;
 
   const base = 'shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums';
-  if (result === undefined) {
+  // A silent non-TLS server may just be ignoring the browser, so only TLS servers show as down.
+  if (result === undefined || (result !== 'pending' && result.state === 'timeout' && !target?.exact)) {
     return <span className={cn(base, 'text-muted-foreground/60')} title={t('config.ping.unsupported')}>—</span>;
   }
   if (result === 'pending') {

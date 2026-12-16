@@ -1,28 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ParsedLink } from '@/lib/linkParser'
-import { measurePing, pingTarget, type PingResult } from '@/lib/latency'
+import { measurePing, pingTarget, type PingResult, type PingTarget } from '@/lib/latency'
 
 const CONCURRENCY = 3
 
-/** Pings every measurable config once on mount; `run` measures them again. Keyed by "host:port". */
+/** Pings every measurable config once on mount; `run` measures them again. Keyed by "host:port" (PingTarget.address). */
 export function usePings(links: ParsedLink[]) {
   const [results, setResults] = useState<Record<string, PingResult | 'pending'>>({})
   const [running, setRunning] = useState(false)
   const runId = useRef(0)
 
   const run = useCallback(async () => {
-    const targets = [...new Set(links.map(pingTarget).filter((t): t is string => t !== null))]
+    // One probe per server, even when several configs share it.
+    const unique = new Map<string, PingTarget>()
+    for (const link of links) {
+      const target = pingTarget(link)
+      if (target && !unique.has(target.address)) unique.set(target.address, target)
+    }
+    const targets = [...unique.values()]
     if (targets.length === 0) return
     const id = ++runId.current
     setRunning(true)
-    setResults(Object.fromEntries(targets.map(t => [t, 'pending' as const])))
+    setResults(Object.fromEntries(targets.map(t => [t.address, 'pending' as const])))
 
     const queue = [...targets]
     const worker = async () => {
       for (let target = queue.shift(); target; target = queue.shift()) {
         const result = await measurePing(target)
         if (runId.current !== id) return
-        setResults(prev => ({ ...prev, [target]: result }))
+        const { address } = target
+        setResults(prev => ({ ...prev, [address]: result }))
       }
     }
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker))
